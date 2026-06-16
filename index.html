@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>扑克牌对战 · 远程双人</title>
+  
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: linear-gradient(145deg, #1e3c2f 0%, #2a4a35 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Segoe UI', 'Noto Serif SC', serif;
+      padding: 16px;
+    }
+    .game-container {
+      width: 100%;
+      max-width: 650px;
+      background: rgba(255, 248, 235, 0.92);
+      backdrop-filter: blur(20px);
+      border-radius: 48px;
+      box-shadow: 0 30px 45px rgba(0,0,0,0.6);
+      padding: 20px 18px 25px;
+      border: 2px solid #c9a87c;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .room-panel {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: #d9b382;
+      border-radius: 30px;
+      padding: 12px;
+    }
+    .room-panel input {
+      border-radius: 20px;
+      border: none;
+      padding: 8px 14px;
+      font-weight: bold;
+      width: 140px;
+    }
+    .room-panel button {
+      background: #f3da94;
+      border: none;
+      border-radius: 20px;
+      padding: 8px 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .battlefield {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #2d5a3b;
+      border-radius: 100px;
+      padding: 15px 12px;
+      box-shadow: inset 0 6px 12px rgba(0,0,0,0.5);
+    }
+    .player-side {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f5e7d3;
+      border-radius: 60px;
+      padding: 12px 10px;
+      min-width: 85px;
+      box-shadow: 0 8px 0 #6b4f32;
+    }
+    .card-slot {
+      width: 70px; height: 95px;
+      background: #faf0e1;
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2.4rem; font-weight: bold;
+      border: 2px solid #53402b;
+    }
+    .vs-divider { font-size: 2.2rem; font-weight: 800; color: #f3cd81; }
+    .hand-section {
+      background: #e7d2b5;
+      border-radius: 40px;
+      padding: 12px;
+    }
+    .cards-row {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0;
+    }
+    .hand-card {
+      width: 50px; height: 75px;
+      background: #fffef7;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; font-size: 1.4rem;
+      box-shadow: 0 5px 0 #7b6b50;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .hand-card.selected {
+      transform: translateY(-10px);
+      box-shadow: 0 12px 0 #4a3922, 0 0 15px gold;
+      border: 2px solid #f0b300;
+      background: #fff3cf;
+    }
+    .hand-card.disabled {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+    .tool-section {
+      background: #cbb786;
+      border-radius: 32px;
+      padding: 10px;
+      display: flex; flex-wrap: wrap; gap: 6px;
+      justify-content: center;
+    }
+    .tool-card {
+      width: 44px; height: 64px;
+      background: radial-gradient(circle at 20% 20%, #f7e5c2, #b38b5b);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; font-size: 1.4rem;
+      cursor: pointer;
+      border: 2px solid #4b3621;
+    }
+    .tool-card.used { opacity: 0.4; pointer-events: none; filter: grayscale(0.6); }
+    button {
+      background: linear-gradient(180deg, #f3da94 0%, #b2813c 100%);
+      border: none; border-radius: 40px;
+      padding: 12px 18px;
+      font-weight: bold; font-size: 0.95rem;
+      box-shadow: 0 5px 0 #5f3f1e;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; pointer-events: none; }
+    .status-text {
+      text-align: center;
+      background: #221c12; color: #efd7a0;
+      border-radius: 20px; padding: 8px;
+    }
+  </style>
+</head>
+<body>
+<div class="game-container">
+  <div class="status-text" id="statusDisplay">未连接</div>
+  
+  <!-- 房间系统 -->
+  <div class="room-panel" id="roomPanel">
+    <input type="text" id="roomIdInput" placeholder="房间号" maxlength="10">
+    <button id="createRoomBtn">🏠 创建房间</button>
+    <button id="joinRoomBtn">🚪 加入房间</button>
+    <button id="leaveRoomBtn" style="display:none;">❌ 离开</button>
+    <span id="myRoleDisplay"></span>
+  </div>
+
+  <!-- 对战区 -->
+  <div class="battlefield">
+    <div class="player-side">
+      <span style="color:#b22222;font-weight:bold;">❤️ 红</span>
+      <div class="card-slot" id="redPlayedSlot">🃏</div>
+    </div>
+    <div class="vs-divider">VS</div>
+    <div class="player-side">
+      <span style="color:#111;font-weight:bold;">🖤 黑</span>
+      <div class="card-slot" id="blackPlayedSlot">🃏</div>
+    </div>
+  </div>
+
+  <!-- 红方手牌（仅红方可见详情，黑方仅看背面） -->
+  <div class="hand-section">
+    <div style="font-weight:bold;">🔴 红方手牌</div>
+    <div class="cards-row" id="redHandContainer"></div>
+  </div>
+
+  <!-- 黑方手牌 -->
+  <div class="hand-section">
+    <div style="font-weight:bold;">⚫ 黑方手牌</div>
+    <div class="cards-row" id="blackHandContainer"></div>
+  </div>
+
+  <!-- 道具 -->
+  <div class="tool-section">
+    <span>🎴 道具</span>
+    <div id="myTools" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+  </div>
+
+  <div style="display:flex; gap:10px; justify-content:center;">
+    <button id="confirmPlayBtn" disabled>⚔️ 确认出牌</button>
+    <button id="resetGameBtn">🔄 重新开局</button>
+  </div>
+</div>
+
+<script>
+  // ==================== 你的 Firebase 配置 ====================
+  const firebaseConfig = {
+    apiKey: "AIzaSyDtXa2uDrJO2CtmjzJap2LAF8U9YJQVE1E",
+  authDomain: "shuangryouxi.firebaseapp.com",
+  projectId: "shuangryouxi",
+  storageBucket: "shuangryouxi.firebasestorage.app",
+  messagingSenderId: "240632109256",
+  appId: "1:240632109256:web:65bf6d9eae6c0f280bedfd"
+  };
+  // ============================================================
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  // ---------- 游戏常量 ----------
+  const SUITS = ['♠','♥','♣','♦'];
+  const RANKS = ['5','6','7','8','9','10','J','Q','K'];
+  const suitRank = { '♠':4, '♥':3, '♣':2, '♦':1 };
+  const rankOrder = { '5':1,'6':2,'7':3,'8':4,'9':5,'10':6,'J':7,'Q':8,'K':9 };
+
+  // 全局状态
+  let myRole = null;          // 'red' 或 'black'
+  let roomId = null;
+  let gameState = null;      // 从Firebase同步
+  let mySelectedCard = null;
+
+  // ---------- 房间管理 ----------
+  function createRoom() {
+    const id = document.getElementById('roomIdInput').value.trim();
+    if (!id) return alert('请输入房间号');
+    roomId = id;
+    const roomRef = db.ref(`rooms/${roomId}`);
+    roomRef.once('value').then(snap => {
+      if (snap.exists() && snap.val().redPlayer && snap.val().blackPlayer) {
+        alert('房间已满');
+        return;
+      }
+      // 先占红方
+      roomRef.update({ redPlayer: true, gameStarted: false }).then(() => {
+        myRole = 'red';
+        initRoomListeners();
+      });
+    });
+  }
+
+  function joinRoom() {
+    const id = document.getElementById('roomIdInput').value.trim();
+    if (!id) return alert('请输入房间号');
+    roomId = id;
+    const roomRef = db.ref(`rooms/${roomId}`);
+    roomRef.once('value').then(snap => {
+      if (!snap.exists()) return alert('房间不存在');
+      const data = snap.val();
+      if (data.blackPlayer) return alert('房间已满');
+      if (!data.redPlayer) {
+        // 红方空缺，担任红方
+        roomRef.update({ redPlayer: true }).then(() => {
+          myRole = 'red';
+          initRoomListeners();
+        });
+      } else {
+        roomRef.update({ blackPlayer: true }).then(() => {
+          myRole = 'black';
+          initRoomListeners();
+        });
+      }
+    });
+  }
+
+  function leaveRoom() {
+    if (!roomId || !myRole) return;
+    db.ref(`rooms/${roomId}/${myRole}Player`).set(false);
+    roomId = null; myRole = null;
+    document.getElementById('roomPanel').style.display = 'flex';
+    document.getElementById('leaveRoomBtn').style.display = 'none';
+    document.getElementById('myRoleDisplay').innerText = '';
+  }
+
+  function initRoomListeners() {
+    document.getElementById('roomPanel').style.display = 'none';
+    document.getElementById('leaveRoomBtn').style.display = 'inline-block';
+    document.getElementById('myRoleDisplay').innerText = `你是 ${myRole==='red'?'🔴红方':'⚫黑方'}`;
+    
+    const roomRef = db.ref(`rooms/${roomId}`);
+    roomRef.on('value', snap => {
+      const data = snap.val();
+      if (!data) { leaveRoom(); return; }
+      if (data.gameState) {
+        gameState = data.gameState;
+        renderFromState();
+      } else if (data.redPlayer && data.blackPlayer && !data.gameStarted) {
+        // 双方就位，初始化游戏
+        if (myRole === 'red') initNewGame(roomRef);
+      }
+    });
+  }
+
+  function initNewGame(roomRef) {
+    const deck = createDeck(); shuffle(deck);
+    const toolDeck = createToolDeck(); shuffle(toolDeck);
+    const redHand = deck.splice(0, 7);
+    const blackHand = deck.splice(0, 7);
+    const redTools = [toolDeck.pop(), toolDeck.pop()];
+    const blackTools = [toolDeck.pop()];
+    
+    const state = {
+      redHand, blackHand,
+      redTools, blackTools,
+      redSelected: null, blackSelected: null,
+      redPlayed: null, blackPlayed: null,
+      currentTurn: 'red',    // 'red' 或 'black'
+      round: 1,
+      redToolUsedThisRound: false,
+      blackToolUsedThisRound: false,
+      redToolDrawCount: 0,
+      blackToolDrawCount: 0,
+      toolDeck: toolDeck,
+      deck: deck,
+      blackBlindRounds: 0,
+      redChooseForBlack: false,
+      blackDowngradeActive: false,
+      redDowngradeRounds: 0,
+      blackRestrictedRounds: 0,
+      redRestrictedRounds: 0,
+      winner: null
+    };
+    roomRef.update({ gameStarted: true, gameState: state });
+  }
+
+  // ---------- 牌组创建 ----------
+  function createDeck() {
+    const d = [];
+    for (let s of SUITS) for (let r of RANKS) d.push({ suit:s, rank:r, display:`${s}${r}` });
+    d.push({ suit:'joker', rank:'big', display:'🃏大' }, { suit:'joker', rank:'small', display:'🃏小' });
+    return d;
+  }
+  function createToolDeck() {
+    let a = [];
+    for (let i=1;i<=4;i++) { a.push({value:String(i)}); a.push({value:String(i)}); }
+    return a;
+  }
+  function shuffle(arr) { for (let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]; } }
+
+  // ---------- 渲染 ----------
+  function renderFromState() {
+    if (!gameState) return;
+    const s = gameState;
+    document.getElementById('redPlayedSlot').innerText = s.redPlayed ? s.redPlayed.display : '🃏';
+    document.getElementById('blackPlayedSlot').innerText = s.blackPlayed ? s.blackPlayed.display : '🃏';
+    document.getElementById('statusDisplay').innerText = 
+      `第${s.round}轮 · ${s.currentTurn==='red'?'红方回合':'黑方回合'}${s.winner? ' · 胜者:'+s.winner : ''}`;
+
+    renderHand('red', s.redHand);
+    renderHand('black', s.blackHand);
+    renderMyTools();
+    
+    const isMyTurn = (myRole === s.currentTurn);
+    document.getElementById('confirmPlayBtn').disabled = !isMyTurn || s.winner;
+    
+    // 对手手牌隐藏
+    if (myRole === 'red') {
+      document.getElementById('blackHandContainer').querySelectorAll('.hand-card').forEach(c => c.innerText = '🂠');
+    } else if (myRole === 'black') {
+      document.getElementById('redHandContainer').querySelectorAll('.hand-card').forEach(c => c.innerText = '🂠');
+    }
+  }
+
+  function renderHand(player, hand) {
+    const container = document.getElementById(player==='red'?'redHandContainer':'blackHandContainer');
+    container.innerHTML = '';
+    if (!hand) return;
+    hand.forEach((card, i) => {
+      const div = document.createElement('div');
+      div.className = 'hand-card';
+      div.innerText = (myRole === player) ? card.display : '🂠';
+      if (myRole === player && gameState.currentTurn === myRole && !gameState.winner) {
+        div.addEventListener('click', () => {
+          mySelectedCard = card;
+          updateMySelection(player);
+        });
+      }
+      if (mySelectedCard && myRole===player && card.display===mySelectedCard.display) {
+        div.classList.add('selected');
+      }
+      container.appendChild(div);
+    });
+  }
+
+  function updateMySelection(player) {
+    const ref = db.ref(`rooms/${roomId}/gameState`);
+    const update = {};
+    update[player==='red'?'redSelected':'blackSelected'] = mySelectedCard;
+    ref.update(update);
+  }
+
+  function renderMyTools() {
+    const container = document.getElementById('myTools');
+    container.innerHTML = '';
+    if (!gameState) return;
+    const tools = myRole==='red' ? gameState.redTools : gameState.blackTools;
+    const usedFlag = myRole==='red' ? gameState.redToolUsedThisRound : gameState.blackToolUsedThisRound;
+    if (!tools) return;
+    tools.forEach((t, i) => {
+      const btn = document.createElement('span');
+      btn.className = 'tool-card' + (t.used ? ' used' : '');
+      btn.innerText = t.value;
+      btn.title = `道具${t.value}`;
+      if (!t.used && !usedFlag && gameState.currentTurn===myRole && !gameState.winner) {
+        btn.addEventListener('click', () => useTool(i));
+      }
+      container.appendChild(btn);
+    });
+  }
+
+  function useTool(index) {
+    const ref = db.ref(`rooms/${roomId}/gameState`);
+    ref.once('value').then(snap => {
+      const s = snap.val();
+      const tools = myRole==='red' ? s.redTools : s.blackTools;
+      if (!tools || index>=tools.length || tools[index].used) return;
+      tools[index].used = true;
+      const updates = {};
+      updates[myRole==='red'?'redTools':'blackTools'] = tools;
+      updates[myRole==='red'?'redToolUsedThisRound':'blackToolUsedThisRound'] = true;
+      
+      // 应用效果
+      applyToolEffect(s, myRole, tools[index].value, updates);
+      ref.update(updates);
+    });
+  }
+
+  function applyToolEffect(s, player, value, updates) {
+    if (value === '1') { // 万能模仿2/3/4
+      const alt = ['2','3','4'][Math.floor(Math.random()*3)];
+      applyToolEffect(s, player, alt, updates);
+      return;
+    }
+    if (value === '2') {
+      if (player==='red') { updates.blackBlindRounds=2; updates.redChooseForBlack=true; }
+      else { /* 黑方道具2：红方选两张，这里简化随机选 */ 
+        if (s.redHand && s.redHand.length>=2) {
+          const shuffled = [...s.redHand].sort(()=>Math.random()-0.5);
+          updates.redSelected = shuffled[0];
+        }
+      }
+    }
+    if (value === '3') {
+      if (player==='red') { updates.blackDowngradeActive=true; }
+      else { updates.redDowngradeRounds=2; }
+    }
+    if (value === '4') {
+      if (player==='red') {
+        updates.blackRestrictedRounds=2;
+        if (s.blackHand && s.blackHand.length>1) updates.blackHand = s.blackHand.slice(0, Math.floor(s.blackHand.length/2));
+      } else {
+        updates.redRestrictedRounds=2;
+        if (s.redHand && s.redHand.length>1) updates.redHand = s.redHand.slice(0, Math.floor(s.redHand.length/2));
+      }
+    }
+  }
+
+  // ---------- 确认出牌 ----------
+  document.getElementById('confirmPlayBtn').addEventListener('click', () => {
+    if (!mySelectedCard || gameState.currentTurn !== myRole) return;
+    const ref = db.ref(`rooms/${roomId}/gameState`);
+    ref.once('value').then(snap => {
+      const s = snap.val();
+      if (s.currentTurn !== myRole) return;
+      const updates = {};
+      updates[myRole==='red'?'redPlayed':'blackPlayed'] = mySelectedCard;
+      // 移除手牌
+      const hand = myRole==='red' ? s.redHand : s.blackHand;
+      const newHand = hand.filter(c => c.display !== mySelectedCard.display);
+      updates[myRole==='red'?'redHand':'blackHand'] = newHand;
+      updates[myRole==='red'?'redSelected':'blackSelected'] = null;
+      
+      // 切换回合或结算
+      if ((myRole==='red' && s.blackPlayed) || (myRole==='black' && s.redPlayed)) {
+        // 双方都已出牌，结算
+        const redCard = myRole==='red'? mySelectedCard : s.redPlayed;
+        const blackCard = myRole==='black'? mySelectedCard : s.blackPlayed;
+        const result = compareCards(redCard, blackCard, s);
+        updates.winner = result>0 ? 'red' : result<0 ? 'black' : 'draw';
+        updates.redPlayed = null; updates.blackPlayed = null;
+        updates.currentTurn = 'red';
+        updates.round = (s.round||1)+1;
+        // 道具重置等...
+      } else {
+        updates.currentTurn = myRole==='red' ? 'black' : 'red';
+      }
+      mySelectedCard = null;
+      ref.update(updates);
+    });
+  });
+
+  function compareCards(red, black, state) {
+    const getPower = (card, downgrade) => {
+      if (!card || card.suit==='joker') return card?.suit==='joker'?1000:-1;
+      let sR = suitRank[card.suit]||0, rV = rankOrder[card.rank]||0;
+      if (downgrade && (card.rank==='J'||card.rank==='Q'||card.rank==='K')) rV = 1;
+      return sR*100 + rV;
+    };
+    const rp = getPower(red, state.redDowngradeRounds>0);
+    const bp = getPower(black, state.blackDowngradeActive);
+    return rp>bp ? 1 : rp<bp ? -1 : 0;
+  }
+
+  // 重新开局
+  document.getElementById('resetGameBtn').addEventListener('click', () => {
+    if (myRole==='red' && roomId) {
+      db.ref(`rooms/${roomId}`).update({ gameStarted: false, gameState: null });
+    }
+  });
+
+  document.getElementById('createRoomBtn').addEventListener('click', createRoom);
+  document.getElementById('joinRoomBtn').addEventListener('click', joinRoom);
+  document.getElementById('leaveRoomBtn').addEventListener('click', leaveRoom);
+</script>
+</body>
+</html>
